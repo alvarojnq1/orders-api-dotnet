@@ -16,7 +16,7 @@ partial class OrdersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203154036_InitialCreate";
+    public override string LastMigrationId => "20261203154706_AddUsersAndOrderOwnership";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,32 @@ partial class OrdersDbContextModelSnapshot : ModelSnapshot
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+        modelBuilder.Entity("OrdersApi.Api.Auth.User", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(254)
+                    .HasColumnType("character varying(254)");
+
+                b.Property<string>("PasswordHash")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Email")
+                    .IsUnique();
+
+                b.ToTable("users");
+            });
+
         modelBuilder.Entity("OrdersApi.Api.Orders.Order", b =>
             {
                 b.Property<Guid>("Id")
@@ -36,10 +62,8 @@ partial class OrdersDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<string>("CustomerEmail")
-                    .IsRequired()
-                    .HasMaxLength(254)
-                    .HasColumnType("character varying(254)");
+                b.Property<Guid>("CustomerId")
+                    .HasColumnType("uuid");
 
                 b.Property<string>("Status")
                     .IsRequired()
@@ -52,13 +76,19 @@ partial class OrdersDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("CreatedAt");
+                b.HasIndex("CustomerId", "CreatedAt");
 
                 b.ToTable("orders");
             });
 
         modelBuilder.Entity("OrdersApi.Api.Orders.Order", b =>
             {
+                b.HasOne("OrdersApi.Api.Auth.User", null)
+                    .WithMany()
+                    .HasForeignKey("CustomerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
                 b.OwnsMany("OrdersApi.Api.Orders.OrderItem", "Items", b1 =>
                     {
                         b1.Property<Guid>("OrderId")
