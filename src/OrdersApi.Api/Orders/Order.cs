@@ -1,6 +1,6 @@
 namespace OrdersApi.Api.Orders;
 
-public enum OrderStatus { Pending, Paid, Cancelled }
+public enum OrderStatus { Pending, PaymentProcessing, Paid, PaymentFailed, Cancelled }
 
 public class Order
 {

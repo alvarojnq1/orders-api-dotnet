@@ -1,0 +1,85 @@
+using Microsoft.EntityFrameworkCore;
+using OrdersApi.Api.Data;
+using OrdersApi.Api.Orders;
+
+namespace OrdersApi.Api.Payments;
+
+public class PaymentWorker(
+    PaymentQueue queue,
+    IServiceScopeFactory scopes,
+    IPaymentGateway gateway,
+    ILogger<PaymentWorker> logger) : BackgroundService
+{
+    private const int MaxAttempts = 3;
+    private readonly string _consumer = Environment.MachineName;
+
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        await queue.EnsureGroupAsync();
+
+        // Primeiro reprocessa o que ficou sem ACK de uma execução anterior.
+        var pendingOnly = true;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var messages = await queue.ReadAsync(_consumer, pendingOnly);
+                if (messages.Count == 0)
+                {
+                    if (pendingOnly) { pendingOnly = false; continue; }
+                    await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+                    continue;
+                }
+
+                foreach (var (messageId, orderId) in messages)
+                {
+                    if (orderId is { } id)
+                        await ProcessAsync(id, ct);
+                    else
+                        logger.LogWarning("Discarding malformed payment message {MessageId}", messageId);
+
+                    await queue.AckAsync(messageId);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception e)
+            {
+                // Sem ACK: a mensagem fica pendente e é reprocessada na próxima volta.
+                logger.LogError(e, "Payment worker loop failed; retrying");
+                pendingOnly = true;
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            }
+        }
+    }
+
+    private async Task ProcessAsync(Guid orderId, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<OrdersDbContext>();
+
+        var total = await db.Orders
+            .Where(o => o.Id == orderId && o.Status == OrderStatus.PaymentProcessing)
+            .Select(o => (decimal?)o.Total)
+            .FirstOrDefaultAsync(ct);
+        if (total is null)
+            return; // Já processado (mensagem reentregue) ou pedido inexistente.
+
+        var paid = false;
+        for (var attempt = 1; attempt <= MaxAttempts && !paid; attempt++)
+        {
+            paid = await gateway.ChargeAsync(orderId, total.Value, ct);
+            if (!paid && attempt < MaxAttempts)
+                await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt), ct);
+        }
+
+        var status = paid ? OrderStatus.Paid : OrderStatus.PaymentFailed;
+        await db.Orders
+            .Where(o => o.Id == orderId && o.Status == OrderStatus.PaymentProcessing)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, status), ct);
+
+        logger.LogInformation("Order {OrderId} payment finished: {Status}", orderId, status);
+    }
+}
