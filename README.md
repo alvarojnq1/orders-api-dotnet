@@ -75,6 +75,44 @@ Delivery is at-least-once: a message is only acknowledged after the order is upd
 re-reads its unacknowledged messages. Processing is idempotent because the worker only acts on orders still in
 `PaymentProcessing`. The gateway is simulated (`Payments:FailureRate`, default 0.3).
 
+## AWS infrastructure (Terraform)
+
+Everything in [`infra/`](infra) — validated and security-scanned in CI, ready to `apply`.
+
+```
+Internet ──► ALB (public subnets, :80)
+               │  only the ALB can reach the API
+               ▼
+        ECS Fargate: api task ──► Secrets Manager (connection strings, JWT key)
+               │                └► CloudWatch Logs (7-day retention)
+               ▼
+   private subnets, no internet route
+   ├─ RDS PostgreSQL 17 (db.t4g.micro, encrypted)
+   └─ ElastiCache Valkey 8 (cache.t4g.micro, TLS + at-rest encryption)
+
+ECR: api + migrate images (immutable tags, scan on push)
+AWS Budgets: e-mail alert at 80% forecast / 100% actual
+```
+
+Cost-driven decisions:
+
+- **No NAT Gateway** (~US$ 32/month): tasks run in public subnets with a public IP to reach ECR, but their
+  security group only accepts traffic from the ALB. Database and cache stay in private subnets with no route out.
+- Smallest instance sizes, single-AZ database, one cache node, 7-day log retention.
+- Estimated **~US$ 60/month (~US$ 2/day)** while running — meant to be applied, demoed and destroyed.
+
+Production would add: HTTPS (ACM certificate, needs a domain), Multi-AZ RDS with backups and deletion protection,
+2+ cache nodes with failover, remote state in S3, autoscaling.
+
+```bash
+cd infra
+cp terraform.tfvars.example terraform.tfvars   # set budget_email
+terraform init
+terraform apply
+# ...push images to ECR, run the migrate task, test...
+terraform destroy
+```
+
 ## CI
 
 [GitHub Actions](.github/workflows/ci.yml) on every PR and push to `main`:
@@ -83,6 +121,7 @@ re-reads its unacknowledged messages. Processing is idempotent because the worke
 2. Full test suite (Testcontainers spins up Postgres and Redis on the runner)
 3. Fail if the EF model changed without a migration
 4. Build both Docker images (`api`, `migrate`) with layer caching
+5. Terraform `fmt` + `validate` and a Trivy security scan of `infra/`
 
 ## Tests
 
