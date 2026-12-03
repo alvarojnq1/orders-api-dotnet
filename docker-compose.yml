@@ -24,6 +24,15 @@ services:
       interval: 5s
       retries: 5
 
+  # Traces, métricas e logs: http://localhost:18888 (só para dev local; sem login).
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+    environment:
+      DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "18888:18888" # UI
+      - "4317:18889"  # OTLP/gRPC (para a API rodando com dotnet run)
+
   # Stack completa: `docker compose --profile app up --build`
   # Dentro da rede do compose o host é o nome do serviço (postgres, redis), não localhost.
   migrate:
@@ -43,6 +52,7 @@ services:
       ConnectionStrings__Orders: Host=postgres;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       ConnectionStrings__Redis: redis:6379
       Jwt__Key: ${Jwt__Key:?set it in .env}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

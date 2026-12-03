@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,10 @@ using OrdersApi.Api.Auth;
 using OrdersApi.Api.Data;
 using OrdersApi.Api.Orders;
 using OrdersApi.Api.Payments;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 DotEnv.Load();
@@ -24,7 +29,24 @@ if (jwt.SigningKey.KeySize < 256)
 builder.Services.AddOpenApi();
 builder.Services.AddValidation();
 builder.Services.AddProblemDetails();
-builder.Services.AddHealthChecks();
+// "ready" = consegue atender de verdade (banco e Redis respondendo).
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<OrdersDbContext>("postgres", tags: ["ready"])
+    .AddCheck<RedisHealthCheck>("redis", tags: ["ready"]);
+
+// Traces, métricas e logs via OpenTelemetry. Só exporta se OTEL_EXPORTER_OTLP_ENDPOINT estiver definido
+// (Aspire Dashboard no compose; na AWS, um collector como o ADOT).
+var otel = builder.Services.AddOpenTelemetry()
+    .ConfigureResource(r => r.AddService(Telemetry.ServiceName))
+    .WithTracing(t => t
+        .AddAspNetCoreInstrumentation(o => o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/health"))
+        .AddSource("Npgsql", Telemetry.ServiceName))
+    .WithMetrics(m => m
+        .AddAspNetCoreInstrumentation()
+        .AddMeter("System.Runtime", "Npgsql", Telemetry.ServiceName))
+    .WithLogging();
+if (!string.IsNullOrEmpty(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+    otel.UseOtlpExporter();
 builder.Services.AddDbContext<OrdersDbContext>(o =>
     o.UseNpgsql(RequiredConnectionString("Orders")));
 
@@ -60,7 +82,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 // Contra força bruta em login/cadastro: N requisições por minuto por IP.
-// ponytail: atrás de load balancer o IP visto é o do LB; ativar ForwardedHeaders no deploy (etapa 8).
+// Atrás do ALB o IP real vem do X-Forwarded-For (ASPNETCORE_FORWARDEDHEADERS_ENABLED na task do ECS).
 var authPermitLimit = builder.Configuration.GetValue("RateLimit:AuthPermitLimit", 10);
 builder.Services.AddRateLimiter(o =>
 {
@@ -85,7 +107,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
-app.MapHealthChecks("/health");
+// Liveness: o processo está de pé (usado pelo ALB; não depende de banco para não derrubar tudo junto).
+app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
+// Readiness: dependências respondendo. Útil para diagnóstico e para orquestradores que separam os dois.
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
 app.MapAuthEndpoints();
 app.MapOrderEndpoints();
 

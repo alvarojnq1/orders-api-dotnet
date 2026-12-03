@@ -14,6 +14,7 @@ Order & payment API in .NET 11 — PostgreSQL, Redis, background processing, dep
 - `HybridCache` (in-memory L1 + Redis L2) on `GET /orders/{id}`, invalidated on every status change
 - Built-in rate limiting on `/auth/*` (fixed window per IP, 429 on excess)
 - JWT bearer auth, passwords hashed with ASP.NET Core Identity's `PasswordHasher` (PBKDF2)
+- OpenTelemetry (traces, metrics, logs) with the Aspire Dashboard locally; JSON console logs in production
 - xUnit + Testcontainers (integration tests against real Postgres and Redis)
 
 ## Run locally
@@ -62,11 +63,28 @@ variables already set); on AWS they're injected from Secrets Manager.
 | `POST` | `/orders/{id}/pay` | Bearer | Request payment (202 Accepted, processed in background) |
 | `GET` | `/orders/{id}` | Bearer | Get one of your orders (others' return 404) |
 | `GET` | `/orders?page=1&pageSize=20` | Bearer | List your orders, newest first |
-| `GET` | `/health` | — | Health check |
+| `GET` | `/health` | — | Liveness (process up; used by the ALB) |
+| `GET` | `/health/ready` | — | Readiness (Postgres + Redis reachable) |
 
 The JWT signing key in `appsettings.Development.json` is for local dev only; in production it comes from the `Jwt__Key` environment variable.
 
 OpenAPI spec (Development): `GET /openapi/v1.json`
+
+## Observability
+
+```bash
+docker compose --profile app up --build
+# Aspire Dashboard (traces, metrics, structured logs): http://localhost:18888
+```
+
+- **One trace across the queue**: `POST /orders/{id}/pay` stores the W3C `traceparent` in the Redis Stream message;
+  the worker continues it, so request → SQL → background payment show up as a single trace. A test asserts this.
+- **Business metrics**: `orders.created`, `payments.processed{status}`, `payments.duration` (histogram),
+  plus ASP.NET Core, Npgsql and .NET runtime metrics.
+- **Health**: `/health` is liveness only, so a database outage doesn't make the ALB kill every task;
+  `/health/ready` checks Postgres and Redis.
+- **Logs**: JSON to stdout in production (CloudWatch parses the fields); OTLP export only when
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set. On AWS that would point to an ADOT collector sidecar (X-Ray / CloudWatch).
 
 ## Payment flow
 
