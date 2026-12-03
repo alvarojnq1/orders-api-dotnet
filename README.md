@@ -109,9 +109,24 @@ cd infra
 cp terraform.tfvars.example terraform.tfvars   # set budget_email
 terraform init
 terraform apply
-# ...push images to ECR, run the migrate task, test...
+terraform output github_deploy_role_arn        # → GitHub repo variable AWS_DEPLOY_ROLE_ARN
+# run the Deploy workflow, test, then:
 terraform destroy
 ```
+
+## Continuous deployment
+
+[Deploy workflow](.github/workflows/deploy.yml) (manual trigger for now; one line turns it on for every merge to `main`):
+
+1. **OIDC login** — GitHub exchanges its job token for temporary AWS credentials. No access keys stored anywhere;
+   the IAM role trusts only this repo's `main` branch and has least-privilege permissions.
+2. **Build & push** `api` and `migrate` images to ECR, tagged with the commit SHA (immutable tags).
+3. **Run migrations** as a one-off Fargate task. If it fails, the job stops and the current version keeps serving.
+4. **Rolling deploy** of the API service; the ECS circuit breaker rolls back automatically if new tasks
+   don't pass the ALB health check.
+
+Deploys never overlap (`concurrency` group). After the first `terraform apply`, image versions are owned by the
+workflow, so Terraform ignores task definition changes on the service.
 
 ## CI
 
@@ -122,6 +137,7 @@ terraform destroy
 3. Fail if the EF model changed without a migration
 4. Build both Docker images (`api`, `migrate`) with layer caching
 5. Terraform `fmt` + `validate` and a Trivy security scan of `infra/`
+6. `actionlint` on the workflows themselves
 
 ## Tests
 
