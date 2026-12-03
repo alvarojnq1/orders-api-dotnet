@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Um push novo no mesmo PR cancela a execução anterior.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release -warnaserror
+
+      # Testcontainers usa o Docker que já vem no runner ubuntu-latest.
+      - run: dotnet test --no-build -c Release --logger "console;verbosity=normal"
+
+      - name: Check for missing EF migrations
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes -p src/OrdersApi.Api --configuration Release --no-build
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    needs: test
+    strategy:
+      matrix:
+        target: [api, migrate]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          push: false # o push para o ECR entra na etapa de deploy
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
