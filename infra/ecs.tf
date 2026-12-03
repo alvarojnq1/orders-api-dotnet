@@ -153,5 +153,11 @@ resource "aws_ecs_service" "api" {
     rollback = true
   }
 
+  # Depois do primeiro apply, quem troca a versão é o workflow de deploy (nova revisão por commit).
+  # Sem isso, todo `terraform apply` voltaria o service para a imagem de var.image_tag.
+  lifecycle {
+    ignore_changes = [task_definition]
+  }
+
   depends_on = [aws_lb_listener.http]
 }

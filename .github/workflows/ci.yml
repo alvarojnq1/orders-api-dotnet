@@ -52,6 +52,13 @@ jobs:
       - name: Security scan (Trivy)
         run: docker run --rm -v "$PWD:/infra" aquasec/trivy:latest config --exit-code 1 --severity HIGH,CRITICAL /infra
 
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -no-color
+
   docker:
     name: Docker images
     runs-on: ubuntu-latest

@@ -1,0 +1,101 @@
+name: Deploy
+
+# Disparo manual enquanto não há conta AWS ligada ao repo.
+# Para deploy automático a cada merge, acrescente:
+#   push:
+#     branches: [main]
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC: troca o token do GitHub por credenciais temporárias da AWS
+
+# Nunca dois deploys ao mesmo tempo; um novo espera o anterior terminar.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  PROJECT: orders-api
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check AWS is configured
+        if: vars.AWS_DEPLOY_ROLE_ARN == ''
+        run: |
+          echo "::error::Set the repository variable AWS_DEPLOY_ROLE_ARN (terraform output github_deploy_role_arn)."
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v4
+
+      # A tag é o SHA do commit: imutável, e dá para saber exatamente o que está no ar.
+      - name: Build & push images
+        run: |
+          for target in api migrate; do
+            docker buildx build . --target "$target" --push \
+              --tag "${{ steps.ecr.outputs.registry }}/$PROJECT/$target:$IMAGE_TAG" \
+              --cache-from "type=gha,scope=$target"
+          done
+
+      - name: Fetch current task definitions and network config
+        id: current
+        run: |
+          for name in api migrate; do
+            aws ecs describe-task-definition --task-definition "$PROJECT-$name" \
+              --query taskDefinition > "$name-task.json"
+          done
+          net=$(aws ecs describe-services --cluster "$PROJECT" --services api \
+            --query 'services[0].networkConfiguration.awsvpcConfiguration')
+          echo "subnets=$(jq -r '.subnets | join(",")' <<< "$net")" >> "$GITHUB_OUTPUT"
+          echo "security_groups=$(jq -r '.securityGroups | join(",")' <<< "$net")" >> "$GITHUB_OUTPUT"
+
+      - id: migrate-task
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: migrate-task.json
+          container-name: migrate
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.PROJECT }}/migrate:${{ env.IMAGE_TAG }}
+
+      # Migrations antes da API nova: se falharem, o job para e a versão atual continua no ar.
+      - name: Run database migrations
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.migrate-task.outputs.task-definition }}
+          cluster: ${{ env.PROJECT }}
+          run-task: true
+          run-task-subnets: ${{ steps.current.outputs.subnets }}
+          run-task-security-groups: ${{ steps.current.outputs.security_groups }}
+          run-task-assign-public-IP: ENABLED
+          wait-for-task-stopped: true # falha o job se o container sair com código != 0
+
+      - id: api-task
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: api-task.json
+          container-name: api
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.PROJECT }}/api:${{ env.IMAGE_TAG }}
+
+      # Rolling deploy; o circuit breaker do service faz rollback se as tasks novas não ficarem saudáveis.
+      - name: Deploy API
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.api-task.outputs.task-definition }}
+          cluster: ${{ env.PROJECT }}
+          service: api
+          wait-for-service-stability: true
