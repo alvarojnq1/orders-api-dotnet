@@ -5,27 +5,32 @@ namespace OrdersApi.Api;
 // Nunca sobrescreve variáveis já definidas: em container/AWS vale o ambiente real.
 public static class DotEnv
 {
-    public static void Load()
+    public static void Load(string? startDirectory = null)
     {
-        for (var dir = new DirectoryInfo(Directory.GetCurrentDirectory()); dir is not null; dir = dir.Parent)
+        for (var dir = new DirectoryInfo(startDirectory ?? Directory.GetCurrentDirectory()); dir is not null; dir = dir.Parent)
         {
             var file = Path.Combine(dir.FullName, ".env");
             if (!File.Exists(file)) continue;
 
-            foreach (var raw in File.ReadAllLines(file))
-            {
-                var line = raw.Trim();
-                if (line.Length == 0 || line.StartsWith('#')) continue;
-
-                var eq = line.IndexOf('=');
-                if (eq <= 0) continue;
-
-                var key = line[..eq].Trim();
-                var value = line[(eq + 1)..].Trim().Trim('"');
+            foreach (var (key, value) in Parse(File.ReadAllLines(file)))
                 if (Environment.GetEnvironmentVariable(key) is null)
                     Environment.SetEnvironmentVariable(key, value);
-            }
             return;
+        }
+    }
+
+    // KEY=VALUE por linha; ignora vazias e comentários; o valor pode conter '=' e vir entre aspas.
+    public static IEnumerable<(string Key, string Value)> Parse(IEnumerable<string> lines)
+    {
+        foreach (var raw in lines)
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+
+            var eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+
+            yield return (line[..eq].Trim(), line[(eq + 1)..].Trim().Trim('"'));
         }
     }
 }

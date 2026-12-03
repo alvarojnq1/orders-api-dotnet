@@ -68,7 +68,10 @@ variables already set); on AWS they're injected from Secrets Manager.
 
 The JWT signing key in `appsettings.Development.json` is for local dev only; in production it comes from the `Jwt__Key` environment variable.
 
-OpenAPI spec (Development): `GET /openapi/v1.json`
+**Interactive docs (Swagger UI):** http://localhost:8080/swagger (compose) or `/swagger` on `dotnet run`.
+Call `POST /auth/register` and `POST /auth/login`, click **Authorize**, paste the `accessToken`, and the protected
+`/orders` endpoints work from the browser. Every endpoint documents its error responses (400/401/404/409/429).
+Raw spec: `/openapi/v1.json`. Docs are off in production unless `OpenApi__Enabled=true`.
 
 ## Observability
 
@@ -168,8 +171,17 @@ workflow, so Terraform ignores task definition changes on the service.
 
 ## Tests
 
-Requires Docker running.
+**30 xUnit tests**, run on every PR. Requires Docker running.
 
 ```bash
 dotnet test
 ```
+
+| Kind | What | Examples |
+|---|---|---|
+| Unit (`tests/.../Unit`) | Pure logic, no I/O | order total with `decimal`, time-ordered Guid v7 ids, `.env` parsing |
+| Integration | Real HTTP pipeline + real Postgres and Redis via Testcontainers | auth, IDOR (404 on others' orders), validation, payment worker end to end, double-pay → 409, cache invalidation, rate limit → 429, readiness, trace propagation across the queue, OpenAPI contract |
+
+Integration tests use real dependencies instead of mocks or the EF in-memory provider, so they catch what mocks
+can't: SQL translation, unique indexes, Redis Streams semantics. Critical tests were checked by breaking the code
+on purpose (cache invalidation, trace propagation) and confirming they fail.

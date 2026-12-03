@@ -43,7 +43,12 @@ public static class OrderEndpoints
             await db.SaveChangesAsync();
             Telemetry.OrdersCreated.Add(1);
             return Results.Created($"/orders/{order.Id}", OrderResponse.From(order));
-        });
+        })
+          .Produces(StatusCodes.Status401Unauthorized)
+          .WithSummary("Create an order")
+          .WithDescription("The total is computed on the server from the items; the owner comes from the token.")
+          .Produces<OrderResponse>(StatusCodes.Status201Created)
+          .ProducesValidationProblem();
 
         // Cache em duas camadas (memória local + Redis). O dono é checado DEPOIS do cache,
         // então o pedido de outra pessoa continua 404, não 403, e os ids não podem ser sondados.
@@ -62,7 +67,12 @@ public static class OrderEndpoints
                 return Results.NotFound();
             }
             return order.CustomerId == user.UserId() ? Results.Ok(order) : Results.NotFound();
-        });
+        })
+          .Produces(StatusCodes.Status401Unauthorized)
+          .WithSummary("Get one of your orders")
+          .WithDescription("Another customer's order returns 404, not 403, so order ids can't be probed.")
+          .Produces<OrderResponse>()
+          .Produces(StatusCodes.Status404NotFound);
 
         // Pending/PaymentFailed -> PaymentProcessing numa única UPDATE atômica:
         // dois cliques em "pagar" nunca geram duas cobranças.
@@ -84,7 +94,13 @@ public static class OrderEndpoints
             await cache.RemoveAsync(OrderCache.Key(id));
             await queue.EnqueueAsync(id);
             return Results.Accepted($"/orders/{id}");
-        });
+        })
+          .Produces(StatusCodes.Status401Unauthorized)
+          .WithSummary("Request payment")
+          .WithDescription("Queues the payment and returns 202 right away; poll GET /orders/{id} until the status is Paid or PaymentFailed. Only Pending or PaymentFailed orders can be paid, so a double click never charges twice.")
+          .Produces(StatusCodes.Status202Accepted)
+          .ProducesProblem(StatusCodes.Status409Conflict)
+          .Produces(StatusCodes.Status404NotFound);
 
         group.MapGet("/", async (ClaimsPrincipal user, OrdersDbContext db, int page = 1, int pageSize = 20) =>
         {
@@ -97,6 +113,9 @@ public static class OrderEndpoints
                 .Skip((page - 1) * pageSize).Take(pageSize)
                 .ToListAsync();
             return Results.Ok(orders.Select(OrderResponse.From));
-        });
+        })
+          .Produces(StatusCodes.Status401Unauthorized)
+          .WithSummary("List your orders, newest first")
+          .Produces<IEnumerable<OrderResponse>>();
     }
 }

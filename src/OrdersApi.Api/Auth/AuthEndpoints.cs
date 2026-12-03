@@ -43,7 +43,12 @@ public static class AuthEndpoints
                 return Results.Problem("Email already registered.", statusCode: StatusCodes.Status409Conflict);
             }
             return Results.Created();
-        });
+        })
+          .WithSummary("Create an account")
+          .Produces(StatusCodes.Status201Created)
+          .ProducesValidationProblem()
+          .ProducesProblem(StatusCodes.Status409Conflict)
+          .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapPost("/login", async (LoginRequest req, OrdersDbContext db, IPasswordHasher<User> hasher, TokenService tokens) =>
         {
@@ -54,6 +59,10 @@ public static class AuthEndpoints
 
             var (token, expiresAt) = tokens.Create(user);
             return Results.Ok(new TokenResponse(token, expiresAt));
-        });
+        })
+          .WithSummary("Log in and get a JWT access token")
+          .Produces<TokenResponse>()
+          .Produces(StatusCodes.Status401Unauthorized)
+          .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 }
