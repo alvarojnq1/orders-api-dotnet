@@ -37,6 +37,21 @@ jobs:
           dotnet tool restore
           dotnet ef migrations has-pending-model-changes -p src/OrdersApi.Api --configuration Release --no-build
 
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - name: Security scan (Trivy)
+        run: docker run --rm -v "$PWD:/infra" aquasec/trivy:latest config --exit-code 1 --severity HIGH,CRITICAL /infra
+
   docker:
     name: Docker images
     runs-on: ubuntu-latest
