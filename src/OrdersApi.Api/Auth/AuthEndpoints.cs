@@ -14,11 +14,16 @@ public record LoginRequest([Required] string Email, [Required] string Password);
 
 public record TokenResponse(string AccessToken, DateTime ExpiresAt);
 
+public static class AuthRateLimit
+{
+    public const string Policy = "auth";
+}
+
 public static class AuthEndpoints
 {
     public static void MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/auth").WithTags("Auth");
+        var group = app.MapGroup("/auth").WithTags("Auth").RequireRateLimiting(AuthRateLimit.Policy);
 
         group.MapPost("/register", async (RegisterRequest req, OrdersDbContext db, IPasswordHasher<User> hasher) =>
         {

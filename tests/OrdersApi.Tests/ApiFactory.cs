@@ -16,10 +16,14 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     // Testes de pagamento ajustam isso para forçar sucesso (0) ou falha (1).
     protected virtual double PaymentFailureRate => 0;
 
+    // Alto por padrão: cada teste cadastra usuários. RateLimitTests baixa isso.
+    protected virtual int AuthPermitLimit => 10_000;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Orders", _db.GetConnectionString());
         builder.UseSetting("ConnectionStrings:Redis", _redis.GetConnectionString());
+        builder.UseSetting("RateLimit:AuthPermitLimit", AuthPermitLimit.ToString());
         builder.UseSetting("Payments:FailureRate", PaymentFailureRate.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 

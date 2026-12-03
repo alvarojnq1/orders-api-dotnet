@@ -9,6 +9,8 @@ Order & payment API in .NET 11 — PostgreSQL, Redis, background processing, dep
 - ASP.NET Core 11 (Minimal APIs, built-in validation, ProblemDetails)
 - EF Core 11 + PostgreSQL 17
 - Redis Streams (consumer groups) as the payment queue, consumed by a `BackgroundService`
+- `HybridCache` (in-memory L1 + Redis L2) on `GET /orders/{id}`, invalidated on every status change
+- Built-in rate limiting on `/auth/*` (fixed window per IP, 429 on excess)
 - JWT bearer auth, passwords hashed with ASP.NET Core Identity's `PasswordHasher` (PBKDF2)
 - xUnit + Testcontainers (integration tests against real Postgres and Redis)
 
