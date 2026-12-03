@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Hybrid;
 using OrdersApi.Api.Data;
 using OrdersApi.Api.Orders;
 
@@ -8,6 +9,7 @@ public class PaymentWorker(
     PaymentQueue queue,
     IServiceScopeFactory scopes,
     IPaymentGateway gateway,
+    HybridCache cache,
     ILogger<PaymentWorker> logger) : BackgroundService
 {
     private const int MaxAttempts = 3;
@@ -79,6 +81,7 @@ public class PaymentWorker(
         await db.Orders
             .Where(o => o.Id == orderId && o.Status == OrderStatus.PaymentProcessing)
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, status), ct);
+        await cache.RemoveAsync(OrderCache.Key(orderId), ct);
 
         logger.LogInformation("Order {OrderId} payment finished: {Status}", orderId, status);
     }

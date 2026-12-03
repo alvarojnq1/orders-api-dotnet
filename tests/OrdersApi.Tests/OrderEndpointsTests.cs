@@ -29,6 +29,21 @@ public class OrderEndpointsTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task CachedOrder_IsInvalidated_WhenPaymentIsRequested()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var create = await client.PostAsJsonAsync("/orders", NewOrder(new Item("SKU-1", 1, 10m)));
+        var url = create.Headers.Location;
+
+        var before = await client.GetFromJsonAsync<OrderDto>(url); // popula o cache
+        await client.PostAsync($"{url}/pay", null);
+        var after = await client.GetFromJsonAsync<OrderDto>(url);
+
+        Assert.Equal("Pending", before!.Status);
+        Assert.NotEqual("Pending", after!.Status);
+    }
+
+    [Fact]
     public async Task WithoutToken_Returns401()
     {
         var response = await factory.CreateClient().GetAsync("/orders");
