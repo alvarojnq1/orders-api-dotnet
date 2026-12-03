@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using OrdersApi.Api.Auth;
 using OrdersApi.Api.Data;
 
 namespace OrdersApi.Api.Orders;
@@ -9,44 +11,45 @@ public record CreateOrderItemRequest(
     [Range(1, 1000)] int Quantity,
     [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true)] decimal UnitPrice);
 
-public record CreateOrderRequest(
-    [Required, EmailAddress, MaxLength(254)] string CustomerEmail,
-    [Required, MinLength(1)] List<CreateOrderItemRequest> Items);
+public record CreateOrderRequest([Required, MinLength(1)] List<CreateOrderItemRequest> Items);
 
 public record OrderResponse(
-    Guid Id, string CustomerEmail, string Status, decimal Total,
+    Guid Id, Guid CustomerId, string Status, decimal Total,
     DateTimeOffset CreatedAt, IReadOnlyList<OrderItem> Items)
 {
     public static OrderResponse From(Order o) =>
-        new(o.Id, o.CustomerEmail, o.Status.ToString(), o.Total, o.CreatedAt, o.Items);
+        new(o.Id, o.CustomerId, o.Status.ToString(), o.Total, o.CreatedAt, o.Items);
 }
 
 public static class OrderEndpoints
 {
     public static void MapOrderEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/orders").WithTags("Orders");
+        var group = app.MapGroup("/orders").WithTags("Orders").RequireAuthorization();
 
-        group.MapPost("/", async (CreateOrderRequest req, OrdersDbContext db) =>
+        group.MapPost("/", async (CreateOrderRequest req, ClaimsPrincipal user, OrdersDbContext db) =>
         {
             var order = Order.Create(
-                req.CustomerEmail,
+                user.UserId(),
                 req.Items.Select(i => new OrderItem(i.Sku, i.Quantity, i.UnitPrice)));
             db.Orders.Add(order);
             await db.SaveChangesAsync();
             return Results.Created($"/orders/{order.Id}", OrderResponse.From(order));
         });
 
-        group.MapGet("/{id:guid}", async (Guid id, OrdersDbContext db) =>
-            await db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id) is { } order
+        // Someone else's order returns 404, not 403, so ids can't be probed.
+        group.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, OrdersDbContext db) =>
+            await db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id && o.CustomerId == user.UserId()) is { } order
                 ? Results.Ok(OrderResponse.From(order))
                 : Results.NotFound());
 
-        group.MapGet("/", async (OrdersDbContext db, int page = 1, int pageSize = 20) =>
+        group.MapGet("/", async (ClaimsPrincipal user, OrdersDbContext db, int page = 1, int pageSize = 20) =>
         {
             page = Math.Max(page, 1);
             pageSize = Math.Clamp(pageSize, 1, 100);
+            var userId = user.UserId();
             var orders = await db.Orders.AsNoTracking()
+                .Where(o => o.CustomerId == userId)
                 .OrderByDescending(o => o.CreatedAt)
                 .Skip((page - 1) * pageSize).Take(pageSize)
                 .ToListAsync();

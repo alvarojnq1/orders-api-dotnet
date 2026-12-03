@@ -5,7 +5,7 @@ public enum OrderStatus { Pending, Paid, Cancelled }
 public class Order
 {
     public Guid Id { get; private set; } = Guid.CreateVersion7();
-    public string CustomerEmail { get; private set; } = "";
+    public Guid CustomerId { get; private set; }
     public OrderStatus Status { get; private set; } = OrderStatus.Pending;
     public decimal Total { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow;
@@ -13,9 +13,9 @@ public class Order
 
     private Order() { } // EF
 
-    public static Order Create(string customerEmail, IEnumerable<OrderItem> items)
+    public static Order Create(Guid customerId, IEnumerable<OrderItem> items)
     {
-        var order = new Order { CustomerEmail = customerEmail, Items = items.ToList() };
+        var order = new Order { CustomerId = customerId, Items = items.ToList() };
         order.Total = order.Items.Sum(i => i.UnitPrice * i.Quantity);
         return order;
     }
