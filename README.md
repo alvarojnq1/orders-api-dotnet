@@ -16,12 +16,30 @@ Order & payment API in .NET 11 — PostgreSQL, Redis, background processing, dep
 
 ## Run locally
 
+**Full stack in Docker** (API + Postgres + Redis, migrations run first as a one-off job):
+
+```bash
+docker compose --profile app up --build
+# API on http://localhost:8080
+```
+
+**API from source** (only infra in Docker, migrations applied on startup in Development):
+
 ```bash
 docker compose up -d
 dotnet run --project src/OrdersApi.Api
 ```
 
-Migrations are applied automatically on startup in Development.
+## Docker image
+
+Multi-stage [Dockerfile](Dockerfile) with two targets:
+
+- `api` — `aspnet:11.0-resolute-chiseled`: no shell, no package manager, runs as non-root (UID 1654).
+- `migrate` — an EF Core [migration bundle](https://learn.microsoft.com/ef/core/managing-schemas/migrations/applying#bundles).
+  Migrations run as a separate step before deploy instead of on app startup, so several API instances
+  never race to migrate the same database.
+
+Production config comes from environment variables: `ConnectionStrings__Orders`, `ConnectionStrings__Redis`, `Jwt__Key`.
 
 ## Endpoints
 
