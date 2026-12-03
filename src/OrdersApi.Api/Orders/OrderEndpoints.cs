@@ -41,6 +41,7 @@ public static class OrderEndpoints
                 req.Items.Select(i => new OrderItem(i.Sku, i.Quantity, i.UnitPrice)));
             db.Orders.Add(order);
             await db.SaveChangesAsync();
+            Telemetry.OrdersCreated.Add(1);
             return Results.Created($"/orders/{order.Id}", OrderResponse.From(order));
         });
 

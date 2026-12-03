@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using OrdersApi.Api.Data;
@@ -33,14 +34,14 @@ public class PaymentWorker(
                     continue;
                 }
 
-                foreach (var (messageId, orderId) in messages)
+                foreach (var message in messages)
                 {
-                    if (orderId is { } id)
-                        await ProcessAsync(id, ct);
+                    if (message.OrderId is { } id)
+                        await ProcessAsync(id, message.TraceParent, ct);
                     else
-                        logger.LogWarning("Discarding malformed payment message {MessageId}", messageId);
+                        logger.LogWarning("Discarding malformed payment message {MessageId}", message.MessageId);
 
-                    await queue.AckAsync(messageId);
+                    await queue.AckAsync(message.MessageId);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -57,8 +58,13 @@ public class PaymentWorker(
         }
     }
 
-    private async Task ProcessAsync(Guid orderId, CancellationToken ct)
+    private async Task ProcessAsync(Guid orderId, string? traceParent, CancellationToken ct)
     {
+        // Continua o trace do POST /pay: no dashboard, request e processamento aparecem num trace só.
+        ActivityContext.TryParse(traceParent, null, out var parent);
+        using var activity = Telemetry.Source.StartActivity("ProcessPayment", ActivityKind.Consumer, parent);
+        activity?.SetTag("order.id", orderId);
+
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<OrdersDbContext>();
 
@@ -69,6 +75,7 @@ public class PaymentWorker(
         if (total is null)
             return; // Já processado (mensagem reentregue) ou pedido inexistente.
 
+        var started = Stopwatch.GetTimestamp();
         var paid = false;
         for (var attempt = 1; attempt <= MaxAttempts && !paid; attempt++)
         {
@@ -78,6 +85,10 @@ public class PaymentWorker(
         }
 
         var status = paid ? OrderStatus.Paid : OrderStatus.PaymentFailed;
+        Telemetry.PaymentDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
+        Telemetry.PaymentsProcessed.Add(1, new KeyValuePair<string, object?>("status", status.ToString()));
+        activity?.SetTag("payment.status", status.ToString());
+        if (!paid) activity?.SetStatus(ActivityStatusCode.Error, "Gateway kept failing");
         await db.Orders
             .Where(o => o.Id == orderId && o.Status == OrderStatus.PaymentProcessing)
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, status), ct);
