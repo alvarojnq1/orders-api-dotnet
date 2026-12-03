@@ -23,5 +23,27 @@ services:
       interval: 5s
       retries: 5
 
+  # Stack completa: `docker compose --profile app up --build`
+  migrate:
+    profiles: [app]
+    build: { context: ., target: migrate }
+    environment:
+      ConnectionStrings__Orders: Host=postgres;Database=orders;Username=orders;Password=orders
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    profiles: [app]
+    build: { context: ., target: api }
+    ports:
+      - "8080:8080"
+    environment:
+      ConnectionStrings__Orders: Host=postgres;Database=orders;Username=orders;Password=orders
+      ConnectionStrings__Redis: redis:6379
+      Jwt__Key: ${JWT_KEY:-local-compose-only-signing-key-0123456789abcdef}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
 volumes:
   pgdata:
