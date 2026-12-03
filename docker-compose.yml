@@ -53,6 +53,7 @@ services:
       ConnectionStrings__Redis: redis:6379
       Jwt__Key: ${Jwt__Key:?set it in .env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
+      OpenApi__Enabled: "true" # Swagger em http://localhost:8080/swagger
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

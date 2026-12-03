@@ -26,7 +26,7 @@ if (string.IsNullOrEmpty(jwt.Key))
 if (jwt.SigningKey.KeySize < 256)
     throw new InvalidOperationException("Jwt:Key must be at least 32 bytes.");
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(OpenApiConfig.Configure);
 builder.Services.AddValidation();
 builder.Services.AddProblemDetails();
 // "ready" = consegue atender de verdade (banco e Redis respondendo).
@@ -94,10 +94,19 @@ builder.Services.AddRateLimiter(o =>
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+// Docs ligadas em dev e onde OpenApi__Enabled=true (compose); desligadas por padrão em produção.
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Enabled"))
 {
     app.MapOpenApi();
+    app.UseSwaggerUI(o =>
+    {
+        o.SwaggerEndpoint("/openapi/v1.json", "Orders API v1");
+        o.EnablePersistAuthorization(); // mantém o token ao recarregar a página
+    });
+}
 
+if (app.Environment.IsDevelopment())
+{
     using var scope = app.Services.CreateScope();
     scope.ServiceProvider.GetRequiredService<OrdersDbContext>().Database.Migrate();
 }
