@@ -1,16 +1,17 @@
+# Variáveis vêm do .env (copie de .env.example). Sem .env, o compose falha com uma mensagem clara.
 services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: orders
-      POSTGRES_USER: orders
-      POSTGRES_PASSWORD: orders # local dev only
+      POSTGRES_DB: ${POSTGRES_DB:?set it in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set it in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U orders"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
       interval: 5s
       retries: 5
 
@@ -24,11 +25,12 @@ services:
       retries: 5
 
   # Stack completa: `docker compose --profile app up --build`
+  # Dentro da rede do compose o host é o nome do serviço (postgres, redis), não localhost.
   migrate:
     profiles: [app]
     build: { context: ., target: migrate }
     environment:
-      ConnectionStrings__Orders: Host=postgres;Database=orders;Username=orders;Password=orders
+      ConnectionStrings__Orders: Host=postgres;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -38,9 +40,9 @@ services:
     ports:
       - "8080:8080"
     environment:
-      ConnectionStrings__Orders: Host=postgres;Database=orders;Username=orders;Password=orders
+      ConnectionStrings__Orders: Host=postgres;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       ConnectionStrings__Redis: redis:6379
-      Jwt__Key: ${JWT_KEY:-local-compose-only-signing-key-0123456789abcdef}
+      Jwt__Key: ${Jwt__Key:?set it in .env}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

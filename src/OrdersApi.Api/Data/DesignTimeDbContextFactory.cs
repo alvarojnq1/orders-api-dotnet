@@ -7,9 +7,13 @@ namespace OrdersApi.Api.Data;
 // (que exigiria JWT, Redis etc. só para rodar migrations).
 public class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<OrdersDbContext>
 {
-    public OrdersDbContext CreateDbContext(string[] args) =>
-        new(new DbContextOptionsBuilder<OrdersDbContext>()
-            .UseNpgsql(Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
-                       ?? "Host=localhost;Port=5432;Database=orders;Username=orders;Password=orders")
-            .Options);
+    public OrdersDbContext CreateDbContext(string[] args)
+    {
+        DotEnv.Load();
+        var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
+            ?? throw new InvalidOperationException(
+                "Missing ConnectionStrings__Orders. Copy .env.example to .env (local) or set the environment variable.");
+
+        return new(new DbContextOptionsBuilder<OrdersDbContext>().UseNpgsql(connectionString).Options);
+    }
 }

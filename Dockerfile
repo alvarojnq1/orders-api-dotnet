@@ -11,7 +11,8 @@ RUN dotnet restore src/OrdersApi.Api/OrdersApi.Api.csproj && dotnet tool restore
 
 COPY src/ src/
 RUN dotnet publish src/OrdersApi.Api -c Release -o /out/app --no-restore
-RUN dotnet ef migrations bundle -p src/OrdersApi.Api --configuration Release -o /out/efbundle
+# O factory exige a connection string; no build ela não é usada (o bundle recebe a real ao rodar).
+RUN ConnectionStrings__Orders="Host=unused" dotnet ef migrations bundle -p src/OrdersApi.Api --configuration Release -o /out/efbundle
 
 # ---- migrate: roda as migrations e sai (job separado do deploy) ----
 FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled AS migrate

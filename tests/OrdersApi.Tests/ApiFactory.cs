@@ -23,6 +23,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseSetting("ConnectionStrings:Orders", _db.GetConnectionString());
         builder.UseSetting("ConnectionStrings:Redis", _redis.GetConnectionString());
+        builder.UseSetting("Jwt:Key", "test-only-signing-key-0123456789abcdef-0123456789");
         builder.UseSetting("RateLimit:AuthPermitLimit", AuthPermitLimit.ToString());
         builder.UseSetting("Payments:FailureRate", PaymentFailureRate.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }

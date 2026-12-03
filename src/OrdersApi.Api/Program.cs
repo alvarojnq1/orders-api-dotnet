@@ -3,16 +3,21 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.EntityFrameworkCore;
+using OrdersApi.Api;
 using OrdersApi.Api.Auth;
 using OrdersApi.Api.Data;
 using OrdersApi.Api.Orders;
 using OrdersApi.Api.Payments;
 using StackExchange.Redis;
 
+DotEnv.Load();
+
 var builder = WebApplication.CreateBuilder(args);
 
 var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>()
     ?? throw new InvalidOperationException("Missing 'Jwt' configuration.");
+if (string.IsNullOrEmpty(jwt.Key))
+    throw new InvalidOperationException("Missing Jwt__Key. Copy .env.example to .env (local) or set the environment variable.");
 if (jwt.SigningKey.KeySize < 256)
     throw new InvalidOperationException("Jwt:Key must be at least 32 bytes.");
 
@@ -21,12 +26,12 @@ builder.Services.AddValidation();
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddDbContext<OrdersDbContext>(o =>
-    o.UseNpgsql(builder.Configuration.GetConnectionString("Orders")));
+    o.UseNpgsql(RequiredConnectionString("Orders")));
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
-    ConnectionMultiplexer.Connect(builder.Configuration.GetConnectionString("Redis")!));
+    ConnectionMultiplexer.Connect(RequiredConnectionString("Redis")));
 builder.Services.AddStackExchangeRedisCache(o =>
-    o.Configuration = builder.Configuration.GetConnectionString("Redis"));
+    o.Configuration = RequiredConnectionString("Redis"));
 builder.Services.AddHybridCache(o => o.DefaultEntryOptions = new HybridCacheEntryOptions
 {
     Expiration = TimeSpan.FromMinutes(5),
@@ -85,3 +90,9 @@ app.MapAuthEndpoints();
 app.MapOrderEndpoints();
 
 app.Run();
+
+string RequiredConnectionString(string name) =>
+    builder.Configuration.GetConnectionString(name) is { Length: > 0 } value
+        ? value
+        : throw new InvalidOperationException(
+            $"Missing ConnectionStrings__{name}. Copy .env.example to .env (local) or set the environment variable.");
