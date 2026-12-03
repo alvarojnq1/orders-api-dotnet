@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using OrdersApi.Api.Auth;
 using OrdersApi.Api.Data;
+using OrdersApi.Api.Payments;
 
 namespace OrdersApi.Api.Orders;
 
@@ -42,6 +43,27 @@ public static class OrderEndpoints
             await db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id && o.CustomerId == user.UserId()) is { } order
                 ? Results.Ok(OrderResponse.From(order))
                 : Results.NotFound());
+
+        // Pending/PaymentFailed -> PaymentProcessing numa única UPDATE atômica:
+        // dois cliques em "pagar" nunca geram duas cobranças.
+        group.MapPost("/{id:guid}/pay", async (Guid id, ClaimsPrincipal user, OrdersDbContext db, PaymentQueue queue) =>
+        {
+            var userId = user.UserId();
+            var updated = await db.Orders
+                .Where(o => o.Id == id && o.CustomerId == userId
+                            && (o.Status == OrderStatus.Pending || o.Status == OrderStatus.PaymentFailed))
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.PaymentProcessing));
+
+            if (updated == 0)
+                return await db.Orders.AnyAsync(o => o.Id == id && o.CustomerId == userId)
+                    ? Results.Problem("Order is not awaiting payment.", statusCode: StatusCodes.Status409Conflict)
+                    : Results.NotFound();
+
+            // ponytail: se o Redis cair entre a UPDATE e o enqueue, o pedido fica preso em PaymentProcessing.
+            // Upgrade: outbox pattern (gravar a mensagem na mesma transação e publicar depois).
+            await queue.EnqueueAsync(id);
+            return Results.Accepted($"/orders/{id}");
+        });
 
         group.MapGet("/", async (ClaimsPrincipal user, OrdersDbContext db, int page = 1, int pageSize = 20) =>
         {

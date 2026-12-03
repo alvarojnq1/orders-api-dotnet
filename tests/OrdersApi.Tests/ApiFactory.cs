@@ -3,20 +3,33 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Testcontainers.PostgreSql;
+using Testcontainers.Redis;
 
 namespace OrdersApi.Tests;
 
-// Sobe um Postgres real em container uma vez por classe de teste.
+// Sobe Postgres e Redis reais em container uma vez por classe de teste.
 public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly RedisContainer _redis = new RedisBuilder("redis:8-alpine").Build();
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+    // Testes de pagamento ajustam isso para forçar sucesso (0) ou falha (1).
+    protected virtual double PaymentFailureRate => 0;
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
         builder.UseSetting("ConnectionStrings:Orders", _db.GetConnectionString());
+        builder.UseSetting("ConnectionStrings:Redis", _redis.GetConnectionString());
+        builder.UseSetting("Payments:FailureRate", PaymentFailureRate.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
 
-    public Task InitializeAsync() => _db.StartAsync();
+    public Task InitializeAsync() => Task.WhenAll(_db.StartAsync(), _redis.StartAsync());
 
-    public new Task DisposeAsync() => _db.DisposeAsync().AsTask();
+    public new async Task DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await Task.WhenAll(_db.DisposeAsync().AsTask(), _redis.DisposeAsync().AsTask());
+    }
 
     // Cadastra um usuário novo e devolve um client já com o Bearer token.
     public async Task<HttpClient> CreateAuthenticatedClientAsync()

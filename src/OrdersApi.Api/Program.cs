@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using OrdersApi.Api.Auth;
 using OrdersApi.Api.Data;
 using OrdersApi.Api.Orders;
+using OrdersApi.Api.Payments;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,6 +20,12 @@ builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddDbContext<OrdersDbContext>(o =>
     o.UseNpgsql(builder.Configuration.GetConnectionString("Orders")));
+
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+    ConnectionMultiplexer.Connect(builder.Configuration.GetConnectionString("Redis")!));
+builder.Services.AddSingleton<PaymentQueue>();
+builder.Services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
+builder.Services.AddHostedService<PaymentWorker>();
 
 builder.Services.AddSingleton(jwt);
 builder.Services.AddSingleton<TokenService>();
