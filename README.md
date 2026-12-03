@@ -1,5 +1,7 @@
 # orders-api-dotnet
 
+[![CI](https://github.com/alvarojnq1/orders-api-dotnet/actions/workflows/ci.yml/badge.svg)](https://github.com/alvarojnq1/orders-api-dotnet/actions/workflows/ci.yml)
+
 Order & payment API in .NET 11 — PostgreSQL, Redis, background processing, deployed on AWS with Terraform.
 
 > Work in progress.
@@ -72,6 +74,15 @@ PaymentWorker (BackgroundService)
 Delivery is at-least-once: a message is only acknowledged after the order is updated, and on startup the worker
 re-reads its unacknowledged messages. Processing is idempotent because the worker only acts on orders still in
 `PaymentProcessing`. The gateway is simulated (`Payments:FailureRate`, default 0.3).
+
+## CI
+
+[GitHub Actions](.github/workflows/ci.yml) on every PR and push to `main`:
+
+1. Build with warnings as errors
+2. Full test suite (Testcontainers spins up Postgres and Redis on the runner)
+3. Fail if the EF model changed without a migration
+4. Build both Docker images (`api`, `migrate`) with layer caching
 
 ## Tests
 
