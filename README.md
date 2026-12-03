@@ -18,6 +18,13 @@ Order & payment API in .NET 11 — PostgreSQL, Redis, background processing, dep
 
 ## Run locally
 
+Configuration lives in a `.env` file at the repo root (git-ignored). Nothing environment-specific is hardcoded:
+the API refuses to start if a connection string or the JWT key is missing.
+
+```bash
+cp .env.example .env   # then set real passwords and a random Jwt__Key
+```
+
 **Full stack in Docker** (API + Postgres + Redis, migrations run first as a one-off job):
 
 ```bash
@@ -41,7 +48,9 @@ Multi-stage [Dockerfile](Dockerfile) with two targets:
   Migrations run as a separate step before deploy instead of on app startup, so several API instances
   never race to migrate the same database.
 
-Production config comes from environment variables: `ConnectionStrings__Orders`, `ConnectionStrings__Redis`, `Jwt__Key`.
+Configuration is always environment variables: `ConnectionStrings__Orders`, `ConnectionStrings__Redis`, `Jwt__Key`.
+Locally they come from `.env` (read by Docker Compose and by a small loader on `dotnet run`, which never overrides
+variables already set); on AWS they're injected from Secrets Manager.
 
 ## Endpoints
 
